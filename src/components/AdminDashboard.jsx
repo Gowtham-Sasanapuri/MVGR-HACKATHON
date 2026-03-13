@@ -1824,7 +1824,7 @@ function AdminDashboard() {
                         <Sparkles size={16} className="text-white" />
                     </div>
                     <span className="text-lg font-bold tracking-tight">
-                        <span className="text-cyan-400">Edu</span>Sphere
+                        <span className="text-cyan-400">Exam</span>Sync
                     </span>
                 </div>
 
