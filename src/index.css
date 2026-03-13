@@ -1,0 +1,64 @@
+@import "tailwindcss";
+
+/* ── Tailwind v4 Theme ── */
+@theme {
+	--color-dark-900: #020617;
+	--color-dark-800: #0f172a;
+	--color-dark-700: #1e293b;
+	--color-dark-600: #334155;
+	--color-dark-500: #475569;
+	--color-neon: #00d4ff;
+	--color-neon-dim: #0891b2;
+	--color-neon-glow: rgba(0, 212, 255, 0.3);
+	--color-electric: #3b82f6;
+	--color-electric-glow: rgba(59, 130, 246, 0.25);
+	--color-success: #22c55e;
+	--color-danger: #ef4444;
+	--color-warning: #f59e0b;
+}
+
+:root {
+	font-family: "Inter", system-ui, Avenir, Helvetica, Arial, sans-serif;
+	line-height: 1.5;
+	font-weight: 400;
+	color: #e2e8f0;
+	background-color: #0f172a;
+	font-synthesis: none;
+	text-rendering: optimizeLegibility;
+	-webkit-font-smoothing: antialiased;
+	-moz-osx-font-smoothing: grayscale;
+}
+
+*,
+*::before,
+*::after {
+	box-sizing: border-box;
+}
+
+body {
+	margin: 0;
+	min-width: 320px;
+	min-height: 100vh;
+	overflow-x: hidden;
+}
+
+#root {
+	min-height: 100vh;
+	overflow-x: hidden;
+}
+
+/* Scrollbar styling */
+::-webkit-scrollbar {
+	width: 6px;
+	height: 6px;
+}
+::-webkit-scrollbar-track {
+	background: #0f172a;
+}
+::-webkit-scrollbar-thumb {
+	background: #334155;
+	border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+	background: #475569;
+}
