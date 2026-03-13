@@ -17,35 +17,6 @@ import { ref, getDownloadURL } from 'firebase/storage';
 import supabase from '../supabase';
 
 /* ═══════════════════════════════════════════════════════════
-   FAKE DATA — Author Requests
-   ═══════════════════════════════════════════════════════════ */
-const INITIAL_REQUESTS = [
-    { id: 1, name: 'Aarav Sharma', roll: '21BCE7001', email: 'aarav@mvgr.edu.in', date: '2026-03-01', dept: 'CSE', year: '3rd', cgpa: '9.1', motivation: 'I have detailed notes from Data Structures and want to help juniors learn effectively.', skills: ['Web Development', 'Data Science'], status: 'pending', resume: 'aarav_resume.pdf' },
-    { id: 2, name: 'Diya Patel', roll: '21BCE7045', email: 'diya@mvgr.edu.in', date: '2026-03-02', dept: 'ECE', year: '3rd', cgpa: '8.7', motivation: 'Created comprehensive VLSI notes that many classmates found helpful during exams.', skills: ['UI/UX Design', 'Database Management'], status: 'pending', resume: 'diya_resume.pdf' },
-    { id: 3, name: 'Rohan Reddy', roll: '22BCE8012', email: 'rohan@mvgr.edu.in', date: '2026-03-03', dept: 'CSE', year: '2nd', cgpa: '8.5', motivation: 'I want to upload my competitive programming solutions and tutorial notes.', skills: ['Competitive Programming', 'Machine Learning'], status: 'pending', resume: 'rohan_resume.pdf' },
-    { id: 4, name: 'Priya Nair', roll: '21BCE7098', email: 'priya@mvgr.edu.in', date: '2026-02-28', dept: 'IT', year: '3rd', cgpa: '9.4', motivation: 'I have a collection of well-organized DBMS and OS notes with diagrams.', skills: ['Cloud Computing', 'DevOps'], status: 'approved', resume: 'priya_resume.pdf' },
-    { id: 5, name: 'Vikram Singh', roll: '22BCE8034', email: 'vikram@mvgr.edu.in', date: '2026-03-05', dept: 'ME', year: '2nd', cgpa: '7.9', motivation: 'Built a study guide for Thermodynamics with real-world examples.', skills: ['App Development'], status: 'pending', resume: 'vikram_resume.pdf' },
-    { id: 6, name: 'Sneha Gupta', roll: '21BCE7067', email: 'sneha@mvgr.edu.in', date: '2026-03-04', dept: 'CSE', year: '3rd', cgpa: '9.0', motivation: 'I run a study group and want to share curated resources with the wider student body.', skills: ['Web Development', 'Cyber Security'], status: 'rejected', rejectReason: 'Insufficient academic resources provided', resume: 'sneha_resume.pdf' },
-    { id: 7, name: 'Arjun Kumar', roll: '23BCE9011', email: 'arjun@mvgr.edu.in', date: '2026-03-06', dept: 'EEE', year: '1st', cgpa: '8.2', motivation: 'Want to contribute my Circuit Theory lab reports and solved problems.', skills: ['Database Management', 'Other: Embedded Systems'], status: 'pending', resume: 'arjun_resume.pdf' },
-    { id: 8, name: 'Kavya Iyer', roll: '21BCE7023', email: 'kavya@mvgr.edu.in', date: '2026-03-07', dept: 'CSE', year: '4th', cgpa: '9.6', motivation: 'Final year student with extensive notes across all CS subjects. Published on Medium.', skills: ['Machine Learning', 'Data Science', 'Web Development'], status: 'pending', resume: 'kavya_resume.pdf' },
-];
-
-/* ═══════════════════════════════════════════════════════════
-   UTILITY: localStorage helpers
-   ═══════════════════════════════════════════════════════════ */
-function loadJSON(key, fallback) {
-    try {
-        const data = localStorage.getItem(key);
-        return data ? JSON.parse(data) : fallback;
-    } catch {
-        return fallback;
-    }
-}
-function saveJSON(key, value) {
-    localStorage.setItem(key, JSON.stringify(value));
-}
-
-/* ═══════════════════════════════════════════════════════════
    STATUS BADGE component
    ═══════════════════════════════════════════════════════════ */
 function StatusBadge({ status }) {
@@ -126,7 +97,8 @@ function SlidePanel({ open, onClose, title, children }) {
    FEATURE 1: AUTHOR REQUESTS TAB
    ═══════════════════════════════════════════════════════════ */
 function AuthorRequestsTab() {
-    const [requests, setRequests] = useState(() => loadJSON('edusphere_requests', INITIAL_REQUESTS));
+    const [requests, setRequests] = useState([]);
+    const [loading, setLoading] = useState(true);
     const [search, setSearch] = useState('');
     const [statusFilter, setStatusFilter] = useState('all');
     const [page, setPage] = useState(1);
@@ -137,15 +109,59 @@ function AuthorRequestsTab() {
     const [rejectReq, setRejectReq] = useState(null);
     const [rejectReason, setRejectReason] = useState('');
 
-    // Persist
-    useEffect(() => { saveJSON('edusphere_requests', requests); }, [requests]);
+    const mapAuthorDoc = useCallback((id, data) => {
+        const createdDate = data.createdAt?.toDate ? data.createdAt.toDate() : null;
+        const active = !!data.active;
+        const rejected = !!data.rejected;
+        const status = rejected ? 'rejected' : active ? 'approved' : 'pending';
+
+        return {
+            id,
+            name: data.fullName || data.name || 'Unknown',
+            roll: data.rollNumber || data.roll || 'N/A',
+            email: data.email || 'N/A',
+            date: createdDate ? createdDate.toLocaleDateString('en-IN') : 'N/A',
+            dept: data.department || data.dept || 'N/A',
+            year: data.year || 'N/A',
+            cgpa: data.cgpa || 'N/A',
+            motivation: data.reason || data.motivation || 'No reason provided',
+            skills: Array.isArray(data.skills) ? data.skills : [],
+            status,
+            active,
+            rejected,
+            rejectReason: data.rejectReason || '',
+            resume: data.resumeName || data.resume || 'Not uploaded',
+            resumePath: data.resumePath || '',
+            resumeUrl: data.resumeUrl || '',
+        };
+    }, []);
+
+    const fetchRequests = useCallback(async () => {
+        setLoading(true);
+        try {
+            const snap = await getDocs(collection(db, 'authors'));
+            const mapped = snap.docs.map((docSnap) => mapAuthorDoc(docSnap.id, docSnap.data()));
+            setRequests(mapped);
+        } catch (error) {
+            console.error('Error fetching author requests:', error);
+            toast.error('Failed to load author requests');
+        } finally {
+            setLoading(false);
+        }
+    }, [mapAuthorDoc]);
+
+    useEffect(() => {
+        fetchRequests();
+    }, [fetchRequests]);
 
     // Filtered + paginated
     const filtered = useMemo(() => {
         return requests.filter((r) => {
-            const matchSearch = r.name.toLowerCase().includes(search.toLowerCase()) ||
-                r.roll.toLowerCase().includes(search.toLowerCase()) ||
-                r.email.toLowerCase().includes(search.toLowerCase());
+            const queryText = search.toLowerCase();
+            const matchSearch =
+                (r.name || '').toLowerCase().includes(queryText) ||
+                (r.roll || '').toLowerCase().includes(queryText) ||
+                (r.email || '').toLowerCase().includes(queryText);
             const matchStatus = statusFilter === 'all' || r.status === statusFilter;
             return matchSearch && matchStatus;
         });
@@ -155,25 +171,80 @@ function AuthorRequestsTab() {
     const paginated = filtered.slice((page - 1) * perPage, page * perPage);
 
     // Actions
-    const handleApprove = (id) => {
-        setRequests((prev) => prev.map((r) => r.id === id ? { ...r, status: 'approved' } : r));
-        confetti({ particleCount: 120, spread: 70, origin: { y: 0.6 }, colors: ['#00d4ff', '#3b82f6', '#22c55e', '#fff'] });
-        toast.success('Author approved! 🎉', { style: { background: '#0f172a', color: '#fff', border: '1px solid rgba(0,212,255,0.2)' } });
+    const handleApprove = async (id) => {
+        try {
+            await updateDoc(doc(db, 'authors', id), {
+                active: true,
+                rejected: false,
+                rejectReason: '',
+                updatedAt: serverTimestamp(),
+            });
+
+            setRequests((prev) => prev.map((r) => r.id === id
+                ? { ...r, active: true, rejected: false, rejectReason: '', status: 'approved' }
+                : r));
+
+            if (viewReq?.id === id) {
+                setViewReq((prev) => prev
+                    ? { ...prev, active: true, rejected: false, rejectReason: '', status: 'approved' }
+                    : prev);
+            }
+
+            confetti({ particleCount: 120, spread: 70, origin: { y: 0.6 }, colors: ['#00d4ff', '#3b82f6', '#22c55e', '#fff'] });
+            toast.success('Author activated successfully!', { style: { background: '#0f172a', color: '#fff', border: '1px solid rgba(0,212,255,0.2)' } });
+        } catch (error) {
+            console.error('Error approving author:', error);
+            toast.error('Failed to activate author');
+        }
     };
 
-    const handleReject = () => {
+    const handleReject = async () => {
         if (!rejectReason.trim()) { toast.error('Please provide a reason'); return; }
-        setRequests((prev) => prev.map((r) => r.id === rejectReq.id ? { ...r, status: 'rejected', rejectReason: rejectReason.trim() } : r));
-        toast('Request rejected', { icon: '🚫', style: { background: '#0f172a', color: '#fff', border: '1px solid rgba(239,68,68,0.2)' } });
-        setRejectReq(null);
-        setRejectReason('');
+
+        try {
+            await updateDoc(doc(db, 'authors', rejectReq.id), {
+                active: false,
+                rejected: true,
+                rejectReason: rejectReason.trim(),
+                updatedAt: serverTimestamp(),
+            });
+
+            setRequests((prev) => prev.map((r) => r.id === rejectReq.id
+                ? { ...r, active: false, rejected: true, status: 'rejected', rejectReason: rejectReason.trim() }
+                : r));
+
+            if (viewReq?.id === rejectReq.id) {
+                setViewReq((prev) => prev
+                    ? { ...prev, active: false, rejected: true, status: 'rejected', rejectReason: rejectReason.trim() }
+                    : prev);
+            }
+
+            toast('Request rejected', { icon: '🚫', style: { background: '#0f172a', color: '#fff', border: '1px solid rgba(239,68,68,0.2)' } });
+            setRejectReq(null);
+            setRejectReason('');
+        } catch (error) {
+            console.error('Error rejecting request:', error);
+            toast.error('Failed to reject request');
+        }
     };
 
     // View resume handler
-    const handleViewResume = async (resumeFileName) => {
+    const handleViewResume = async (request) => {
         try {
+            if (request.resumeUrl) {
+                window.open(request.resumeUrl, '_blank');
+                return;
+            }
+
+            if (request.resumePath) {
+                const resumeRef = ref(storage, request.resumePath);
+                const url = await getDownloadURL(resumeRef);
+                window.open(url, '_blank');
+                return;
+            }
+
             // Try to get from Firebase Storage first
-            const resumeRef = ref(storage, `resumes/${resumeFileName}`);
+            const resumeRef = ref(storage, `resumes/${request.resume}`);
             const url = await getDownloadURL(resumeRef);
             window.open(url, '_blank');
         } catch (error) {
@@ -187,6 +258,13 @@ function AuthorRequestsTab() {
 
     return (
         <div>
+            {loading && (
+                <div className="mb-6 flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.03] px-4 py-3 text-sm text-slate-300">
+                    <Loader2 size={16} className="animate-spin text-cyan-400" />
+                    Loading author requests from Firebase...
+                </div>
+            )}
+
             {/* Header */}
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
                 <div>
@@ -310,7 +388,7 @@ function AuthorRequestsTab() {
                                 <div className="flex items-center gap-2">
                                     <p className="text-sm text-white font-medium flex-1 truncate">{viewReq.resume}</p>
                                     <button
-                                        onClick={() => handleViewResume(viewReq.resume)}
+                                        onClick={() => handleViewResume(viewReq)}
                                         className="p-1.5 rounded-lg bg-cyan-500/10 text-cyan-400 hover:bg-cyan-500/20 transition"
                                         title="View Resume"
                                     >

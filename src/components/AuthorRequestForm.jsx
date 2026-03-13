@@ -1,4 +1,7 @@
 import { useState } from 'react';
+import { collection, addDoc, serverTimestamp, getDocs, query, where } from 'firebase/firestore';
+import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
+import { db, storage } from '../firebase';
 import './AuthorRequestForm.css';
 
 const DEPARTMENTS = [
@@ -47,6 +50,8 @@ function AuthorRequestForm() {
 
     const [errors, setErrors] = useState({});
     const [submitted, setSubmitted] = useState(false);
+    const [submitError, setSubmitError] = useState('');
+    const [isSubmitting, setIsSubmitting] = useState(false);
 
     const validate = () => {
         const newErrors = {};
@@ -150,16 +155,67 @@ function AuthorRequestForm() {
         }
     };
 
-    const handleSubmit = (e) => {
+    const handleSubmit = async (e) => {
         e.preventDefault();
+        if (isSubmitting) return;
+
         const validationErrors = validate();
         if (Object.keys(validationErrors).length > 0) {
             setErrors(validationErrors);
             return;
         }
-        // In a real app, this would POST to an API
-        console.log('Author request submitted:', formData);
-        setSubmitted(true);
+
+        setSubmitError('');
+        setIsSubmitting(true);
+
+        try {
+            const normalizedEmail = formData.email.trim().toLowerCase();
+            const existingQuery = query(collection(db, 'authors'), where('email', '==', normalizedEmail));
+            const existingSnap = await getDocs(existingQuery);
+            if (!existingSnap.empty) {
+                setSubmitError('A request already exists for this email. Please wait for admin review.');
+                setIsSubmitting(false);
+                return;
+            }
+
+            const resumeFile = formData.resume;
+            const fileExt = resumeFile.name.split('.').pop() || 'pdf';
+            const safeRoll = formData.rollNumber.trim().replace(/[^a-zA-Z0-9_-]/g, '_');
+            const safeName = formData.fullName.trim().replace(/[^a-zA-Z0-9_-]/g, '_');
+            const resumePath = `resumes/${safeRoll}_${safeName}_${Date.now()}.${fileExt}`;
+
+            const resumeRef = ref(storage, resumePath);
+            await uploadBytes(resumeRef, resumeFile);
+            const resumeUrl = await getDownloadURL(resumeRef);
+
+            await addDoc(collection(db, 'authors'), {
+                fullName: formData.fullName.trim(),
+                rollNumber: formData.rollNumber.trim(),
+                email: normalizedEmail,
+                department: formData.department,
+                year: formData.year,
+                cgpa: formData.cgpa.trim(),
+                skills: formData.skills,
+                subjects: formData.subjects.trim(),
+                reason: formData.reason.trim(),
+                sampleLinks: formData.sampleLinks.trim(),
+                resumeName: resumeFile.name,
+                resumePath,
+                resumeUrl,
+                active: false,
+                rejected: false,
+                rejectReason: '',
+                createdAt: serverTimestamp(),
+                updatedAt: serverTimestamp(),
+            });
+
+            setSubmitted(true);
+        } catch (error) {
+            console.error('Error submitting author request:', error);
+            setSubmitError(error?.message || 'Failed to submit request. Please try again.');
+        } finally {
+            setIsSubmitting(false);
+        }
     };
 
     const handleReset = () => {
@@ -179,6 +235,8 @@ function AuthorRequestForm() {
         setResumeName('');
         setCustomSkill('');
         setErrors({});
+        setSubmitError('');
+        setIsSubmitting(false);
         setSubmitted(false);
     };
 
@@ -222,6 +280,8 @@ function AuthorRequestForm() {
                 </div>
 
                 <form onSubmit={handleSubmit} noValidate>
+                    {submitError && <div className="error-msg submit-error-banner">{submitError}</div>}
+
                     <fieldset className="form-section">
                         <legend>Personal Information</legend>
                         <div className="form-grid">
@@ -471,8 +531,8 @@ function AuthorRequestForm() {
                     </fieldset>
 
                     <div className="form-actions">
-                        <button type="submit" className="btn btn-primary">
-                            Submit Request
+                        <button type="submit" className="btn btn-primary" disabled={isSubmitting}>
+                            {isSubmitting ? 'Submitting...' : 'Submit Request'}
                         </button>
                         <button type="button" className="btn btn-secondary" onClick={handleReset}>
                             Reset
